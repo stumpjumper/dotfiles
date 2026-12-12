@@ -172,9 +172,14 @@ else
   echo "  ~/.config/dotfiles/local.sh already exists, leaving it"
 fi
 
-# --- claude code: status line script only; settings.json is machine-local, not managed ---
+# --- claude code: scripts only; settings.json is machine-local, not managed ---
+# write_resume.py is the /handoff helper (skills call it by this path, Grok too);
+# agents.py and agent_status.py (wis) load their siblings via the symlink's real dir.
 mkdir -p "$HOME/.claude/scripts"
-relink "$REPO_DIR/claude/statusline.sh" "$HOME/.claude/scripts/statusline.sh"  # needs jq
+relink "$REPO_DIR/claude/statusline.sh"   "$HOME/.claude/scripts/statusline.sh"  # needs jq
+relink "$REPO_DIR/claude/write_resume.py" "$HOME/.claude/scripts/write_resume.py"
+relink "$REPO_DIR/claude/agents.py"       "$HOME/.claude/scripts/agents.py"
+relink "$REPO_DIR/claude/agent_status.py" "$HOME/.claude/scripts/agent_status.py"
 
 # --- bin ---
 mkdir -p "$HOME/bin"

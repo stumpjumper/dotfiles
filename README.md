@@ -76,6 +76,7 @@ git/      gitconfig
 ssh/      config.home  config.work  config.sandbox  config.local.turbo.example
 bin/      from pi-dots
 claude/   statusline.sh     ← Claude Code status line (see below)
+          write_resume.py agents.py agent_status.py  ← handoff helper, `agents`, `wis`
 hosts/    reference crontabs; not auto-applied
 ```
 
@@ -91,6 +92,18 @@ not touch `~/.claude/settings.json`; set this once per machine (needs `jq`):
 Shows context %, cache hit, plan usage, model, project, `~$` session estimate, `Δ$` last
 rise and an 8-character plot of recent rises (`.` `·` `¯`). Field-by-field docs are in
 the script header.
+
+## Handoff helper, `agents`, `wis`
+
+Also linked into `~/.claude/scripts/` (Python 3.7+, stdlib only), shared by Claude Code
+and Grok Build:
+
+- `write_resume.py`: the `/handoff` and `/handoff-resume` helper (the skills live in
+  `~/.claude/skills/`, not here).
+- `agents`: every Claude/Grok process on the machine, with uptime, last activity,
+  idle/busy/stopped, tmux pane and project. Flags two agents in one project.
+- `wis` ("where was I?"): for the project under the cwd, whether to go back to a running
+  agent, `/handoff-resume`, or `--resume` the last session. Built on `agents.py`.
 
 ## Machines
 

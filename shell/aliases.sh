@@ -191,5 +191,7 @@ popd() {
 }
 
 # wis = "where was I?": /handoff-resume vs continue Claude/Grok vs agent still running,
-# for the project under the cwd. Script lives beside the shared handoff helper.
+# for the project under the cwd. agents = every Claude/Grok process on this machine,
+# with its tmux pane and project. Both from dotfiles claude/, linked into ~/.claude/scripts.
 alias wis='python3 ~/.claude/scripts/agent_status.py'
+alias agents='python3 ~/.claude/scripts/agents.py'
