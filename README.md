@@ -102,7 +102,7 @@ and Grok Build:
   `~/.claude/skills/`, not here).
 - `agents`: every Claude/Grok process on the machine, with uptime, last activity,
   idle/busy/stopped, tmux pane and project. Flags two agents in one project.
-- `wis` ("where was I?"): for the project under the cwd, whether to go back to a running
+- `wis` ("where I stopped"): for the project under the cwd, whether to go back to a running
   agent, `/handoff-resume`, or `--resume` the last session. Built on `agents.py`.
 
 ## Machines

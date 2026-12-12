@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wis — "where was I?" for Claude Code + Grok Build in this project.
+"""wis — "where I stopped" for Claude Code + Grok Build in this project.
 
 Read-only. Works out, from state the agents already keep, how to pick up:
 
@@ -142,7 +142,7 @@ def resume_cmd(s: dict, here: Path) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Where was I? Claude/Grok state for this project.")
+    ap = argparse.ArgumentParser(description="Where I stopped: Claude/Grok state for this project.")
     ap.add_argument("dir", nargs="?", default=".")
     ap.add_argument("-v", "--verbose", action="store_true", help="list every session found")
     a = ap.parse_args()
