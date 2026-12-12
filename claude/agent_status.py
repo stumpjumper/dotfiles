@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """wis — "where I stopped" for Claude Code + Grok Build in this project.
 
-Read-only. Works out, from state the agents already keep, how to pick up:
+Read-only. First line: the state, in colour, and the command to run next.
+Second line: why. -v adds the details; -h lists the states:
 
-  1. an agent is RUNNING here           -> go back to it, don't start another
-  2. a live /handoff, nothing after it  -> /handoff-resume (either agent)
-  3. a live /handoff, work after it     -> stale; continue that session instead
-  4. no handoff                         -> continue the last session (claude/grok --resume)
+  RUNNING / HANDOFF / EXITED / CRASHED / STALE / NEW
+
+EXITED vs CRASHED: a clean /exit removes the agent's running-record (~/.claude/sessions,
+~/.grok/active_sessions.json); a reboot or kill leaves one behind naming the last session.
 
 Sources: ~/.claude/resume (via write_resume.py), ~/.claude/projects/*/*.jsonl,
 ~/.grok/sessions/<url-encoded cwd>/<id>/, and agents.py
@@ -136,15 +137,39 @@ def live_handoff(slug: str, root: Path) -> dict | None:
 
 # ---------------------------------------------------------------- main
 
-def resume_cmd(s: dict, here: Path) -> str:
-    cmd = f"{s['agent']} --resume {s['id']}"
+STATES = """states (first line of the output):
+  RUNNING   an agent is still open here         -> go back to it (tmux attach / fg)
+  HANDOFF   clean /handoff, nothing after it    -> start either agent, /handoff-resume
+  EXITED    last session ended with /exit       -> claude -c (or grok -c)
+  CRASHED   last session died without exiting   -> claude -c, then check git status
+            (reboot, closed window, killed)
+  STALE     a /handoff, but work went on after  -> claude -c (the handoff is out of date)
+  NEW       nothing recorded here               -> start fresh"""
+
+COLORS = {"RUNNING": "43;30", "HANDOFF": "42;30", "EXITED": "42;30", "CRASHED": "41;97",
+          "STALE": "43;30", "NEW": "46;30"}
+
+
+def continue_cmd(s: dict, here: Path) -> str:
+    cmd = f"{s['agent']} -c"
     return cmd if s["cwd"] == here else f"cd {s['cwd']} && {cmd}"
 
 
+def back_cmd(r: dict) -> str:
+    if r.get("stopped"):
+        return f"fg  (pid {r['pid']} is stopped with Ctrl-Z in its shell)"
+    if r.get("tmux"):
+        sess = r["tmux"].split(":")[0]
+        verb = "switch-client" if os.environ.get("TMUX") else "attach"
+        return f"tmux {verb} -t {sess}"
+    return f"find its terminal (pid {r['pid']}, no tmux)"
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Where I stopped: Claude/Grok state for this project.")
+    ap = argparse.ArgumentParser(description="Where I stopped: Claude/Grok state for this project.",
+                                 epilog=STATES, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", nargs="?", default=".")
-    ap.add_argument("-v", "--verbose", action="store_true", help="list every session found")
+    ap.add_argument("-v", "--verbose", action="store_true", help="details: handoff path, sessions, records")
     a = ap.parse_args()
 
     here = Path(a.dir).expanduser().resolve()
@@ -155,29 +180,38 @@ def main() -> int:
     sessions = sorted(claude_sessions(root) + grok_sessions(root), key=lambda s: s["t"])
     last = sessions[-1] if sessions else None
     ho = live_handoff(slug, root)
+    died = bool(last) and any(r.get("id") == last["id"] for r in dead)
 
-    B, R = ("", "") if os.environ.get("NO_COLOR") or not sys.stdout.isatty() else ("\033[1m", "\033[0m")
-    print(f"{B}{root.name}{R}  ({root})")
-
-    # --- verdict
+    # --- state, next step, one line of why
     if live_now:
-        for r in live_now:
-            where = f", tmux {r['tmux']}" if r.get("tmux") else ""
-            where += ", stopped (Ctrl-Z): fg in that shell" if r.get("stopped") else ""
-            print(f"{B}→ {r['agent']} is RUNNING here{R} (pid {r['pid']}{where}). Go back to it; "
-                  f"don't start another agent in this folder.")
+        r = live_now[0]
+        state, step = "RUNNING", back_cmd(r)
+        why = f"{r['agent']} pid {r['pid']}" + (f" in tmux {r['tmux']}" if r.get("tmux") else "")
+        why += f"; {len(live_now)} agents open here!" if len(live_now) > 1 else "; don't start another one here"
     elif ho and (not last or last["t"] <= ho["t"] + GRACE):
-        print(f"{B}→ Clean handoff: start either agent and run /handoff-resume{R}")
+        state, step = "HANDOFF", "claude (or grok), then /handoff-resume"
+        why = f"handoff by {ho['by']}, {ago(ho['t'])}"
+    elif died:
+        state, step = "CRASHED", f"{continue_cmd(last, here)}   then check git status"
+        why = f"{last['agent']} died {ago(last['t'])} without exiting (reboot, closed window or kill)"
+        why += "; the handoff is older" if ho else ""
     elif ho:
-        print(f"{B}→ Handoff is STALE: {last['agent']} kept working after it.{R} Continue that session:")
-        print(f"    {resume_cmd(last, here)}")
-        print(f"  (or /handoff-resume if you know the later work doesn't matter)")
+        state, step = "STALE", continue_cmd(last, here)
+        why = f"handoff by {ho['by']} {ago(ho['t'])}, but {last['agent']} kept working until {ago(last['t'])}"
     elif last:
-        print(f"{B}→ No handoff: last was {last['agent']}, {ago(last['t'])}. Continue it:{R}")
-        print(f"    {resume_cmd(last, here)}")
+        state, step = "EXITED", continue_cmd(last, here)
+        why = f"{last['agent']} exited {ago(last['t'])}, no handoff"
     else:
-        print(f"{B}→ Nothing recorded here: fresh start.{R}")
+        state, step, why = "NEW", "start fresh", "no sessions or handoff recorded here"
 
+    color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+    tag = f"\033[1;{COLORS[state]}m {state} \033[0m" if color else f"[{state}]"
+    dim, off = ("\033[2m", "\033[0m") if color else ("", "")
+    print(f"{tag}  {step}")
+    print(f"{dim}{root.name}: {why}{off}")
+
+    if not a.verbose:
+        return 0
     # --- details
     if ho:
         extra = ", legacy name" if ho["legacy"] else ""
@@ -194,17 +228,12 @@ def main() -> int:
             print(f"  {agent:<7} : last {when(s['t'])}  {s['id']}{sub}")
         else:
             print(f"  {agent:<7} : no sessions here")
-    if dead and not live_now:
-        newest_dead = {r["agent"] for r in dead}
-        print(f"  note    : stale running-record(s) for {', '.join(sorted(newest_dead))} "
-              f"(an agent exited without cleaning up — crash, closed window or reboot)")
-    if a.verbose:
-        for s in sessions:
-            print(f"    {s['agent']:<6} {when(s['t'])}  {s['id']}  {s['cwd']}")
-        for r in live_now:
-            print(f"    process {r['agent']:<6} pid {r['pid']} live  {r['cwd']}")
-        for r in dead:
-            print(f"    record  {r['agent']:<6} pid {r['pid']} dead  {r['cwd']}")
+    for s in sessions:
+        print(f"    {s['agent']:<6} {when(s['t'])}  {s['id']}  {s['cwd']}")
+    for r in live_now:
+        print(f"    process {r['agent']:<6} pid {r['pid']} live  {r['cwd']}")
+    for r in dead:
+        print(f"    record  {r['agent']:<6} pid {r['pid']} dead  {r['id']}  {r['cwd']}")
     return 0
 
 
